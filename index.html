@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<title>हाईवे रेस</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#14252e">
+<meta name="claude:search" content="A car racing game in Hindi. Steer a car between three lanes to dodge traffic, using on-screen buttons, taps or arrow keys, while the speed rises. Top-down arcade highway style.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#e8eef0;--ink:#14252e;--btn:#ffc52e;--btnink:#14252e;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101c23;--ink:#eef4f5;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#101c23;--ink:#eef4f5;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:'Baloo 2','Noto Sans Devanagari',system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px;touch-action:none;user-select:none;-webkit-user-select:none}
+header{width:100%;max-width:360px;display:flex;justify-content:space-between;font-size:1.15rem;font-weight:700}
+#wrap{position:relative;flex:1;min-height:0;width:100%;display:flex;justify-content:center}
+canvas{max-width:100%;max-height:100%;aspect-ratio:3/5;border-radius:12px}
+#over{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;color:#fff;background:rgba(20,37,46,.6);border-radius:12px}
+#over[hidden]{display:none}
+h1{margin:0;font-size:2.2rem}
+button{font:inherit;font-weight:700;border:0;border-radius:12px;background:var(--btn);color:var(--btnink);padding:12px 24px;font-size:1.2rem;cursor:pointer}
+nav{width:100%;max-width:360px;display:flex;gap:8px}
+nav button{flex:1;font-size:1.6rem}
+</style>
+</head>
+<body>
+<header><span>स्कोर: <b id="s">0</b></span><span>🪙 <b id="k">0</b></span><span>सबसे ज़्यादा: <b id="b">0</b></span></header>
+<div id="wrap">
+<canvas id="c" width="300" height="500"></canvas>
+<div id="over"><h1 id="t">हाईवे रेस</h1><p id="m">गाड़ियों से बचकर आगे बढ़ो</p><button id="go">खेल शुरू करें</button></div>
+</div>
+<nav><button id="l" aria-label="बाएँ">◀</button><button id="snd" aria-label="आवाज़ चालू या बंद" style="flex:0 0 auto">🔊</button><button id="r" aria-label="दाएँ">▶</button></nav>
+<script>
+const $=id=>document.getElementById(id),x=$('c').getContext('2d');
+let best=0;try{best=+localStorage.getItem('best')||0}catch(e){}
+$('b').textContent=best;
+let lane=1,px=150,cars=[],score=0,road=0,spawn=0,on=false,last=0;
+const cx=l=>50+l*100;
+let coins=[],got=0,total=0,ac,hum,mute=false;
+try{total=+localStorage.getItem('coins')||0}catch(e){}
+function tone(f,to,d,type,vol,wait=0){
+  if(!ac||mute)return;
+  const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+wait;
+  o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+d);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d);
+}
+function engine(run){
+  if(hum){hum.stop();hum=null}
+  if(!run||!ac||mute)return;
+  hum=ac.createOscillator();const g=ac.createGain();g.gain.value=.03;
+  hum.type='sawtooth';hum.frequency.value=55+score;hum.connect(g).connect(ac.destination);hum.start();
+}
+$('snd').onclick=()=>{mute=!mute;$('snd').textContent=mute?'🔇':'🔊';$('snd').blur();engine(on)};
+document.addEventListener('visibilitychange',()=>{if(ac)document.hidden?ac.suspend():ac.resume()});
+function car(X,Y,col){
+  x.fillStyle='#111';for(const dx of[-27,19])for(const dy of[-30,14])x.fillRect(X+dx,Y+dy,8,18);
+  x.fillStyle=col;x.beginPath();x.roundRect(X-22,Y-40,44,80,12);x.fill();
+  x.fillStyle='#bfe6f5';x.fillRect(X-15,Y-18,30,16);x.fillRect(X-15,Y+18,30,10);
+}
+function draw(){
+  x.fillStyle='#46545c';x.fillRect(0,0,300,500);
+  x.fillStyle='#fff';for(let i=-1;i<9;i++)for(const X of[98,198])x.fillRect(X,i*60+road,4,32);
+  x.fillStyle='#ffc52e';x.fillRect(0,0,5,500);x.fillRect(295,0,5,500);
+  coins.forEach(c=>{
+    x.fillStyle='#ffc52e';x.beginPath();x.arc(cx(c.l),c.y,13,0,7);x.fill();
+    x.strokeStyle='#b7791f';x.lineWidth=3;x.beginPath();x.arc(cx(c.l),c.y,7,0,7);x.stroke();
+  });
+  cars.forEach(c=>car(cx(c.l),c.y,c.col));
+  car(px,430,'#e5322d');
+}
+function move(d){
+  if(!on)return;
+  const n=Math.max(0,Math.min(2,lane+d));
+  if(n!==lane){lane=n;tone(300,500,.08,'triangle',.12)}
+}
+function loop(t){
+  if(!on)return;
+  const dt=Math.min((t-last)/1000,.05);last=t;
+  const v=220+score*8;
+  road=(road+v*dt)%60;
+  px+=(cx(lane)-px)*Math.min(1,dt*16);
+  spawn-=v*dt;
+  if(spawn<=0){
+    cars.push({l:Math.random()*3|0,y:-50,col:['#2f80ed','#27ae60','#ffc52e','#9b51e0'][Math.random()*4|0]});
+    coins.push({l:Math.random()*3|0,y:-160});
+    spawn=220;
+  }
+  coins.forEach(c=>c.y+=v*dt);
+  coins=coins.filter(c=>{
+    if(Math.abs(cx(c.l)-px)<35&&Math.abs(c.y-430)<52){
+      got++;total++;$('k').textContent=got;
+      tone(988,988,.08,'square',.08);tone(1319,1319,.18,'square',.08,.08);
+      return false;
+    }
+    return c.y<550;
+  });
+  if(hum)hum.frequency.value=55+score;
+  cars.forEach(c=>c.y+=v*dt);
+  const n=cars.length;cars=cars.filter(c=>c.y<550);
+  score+=n-cars.length;$('s').textContent=score;
+  draw();
+  if(cars.some(c=>Math.abs(cx(c.l)-px)<44&&Math.abs(c.y-430)<76))return end();
+  requestAnimationFrame(loop);
+}
+function end(){
+  on=false;engine(false);tone(220,30,.6,'sawtooth',.3);
+  try{localStorage.setItem('coins',total)}catch(e){}
+  if(score>best){best=score;try{localStorage.setItem('best',best)}catch(e){}}
+  $('b').textContent=best;$('t').textContent='टक्कर हो गई!';$('m').textContent='स्कोर: '+score+' | सिक्के: '+got+' | कुल सिक्के: '+total;
+  $('go').textContent='फिर से खेलें';$('over').hidden=false;
+}
+$('go').onclick=()=>{
+  lane=1;px=150;cars=[];coins=[];got=0;$('k').textContent=0;score=0;spawn=0;on=true;
+  const A=window.AudioContext||window.webkitAudioContext;
+  if(A){ac=ac||new A();ac.resume()}
+  engine(true);$('over').hidden=true;$('go').blur();
+  last=performance.now();requestAnimationFrame(loop);
+};
+$('l').onpointerdown=()=>move(-1);
+$('r').onpointerdown=()=>move(1);
+$('c').onpointerdown=e=>{const b=$('c').getBoundingClientRect();move(e.clientX<b.left+b.width/2?-1:1)};
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft')move(-1);if(e.key==='ArrowRight')move(1)});
+draw();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
